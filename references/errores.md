@@ -70,3 +70,26 @@
   con `blend=overlay` sobre la pared y el recorte encima. Revisá la luz en un cuadro del render, no en las capturas.
 - En zsh, `$m[b]` dentro de un filtro de ffmpeg es un subíndice de array: escribí `${m}[b]`.
 - Con punch-in la cabeza ocupa casi todo el ancho: los íconos van a una esquina de arriba (y ~235), no al costado.
+
+## Del look collage (traído de /editar-reel-mira, diciembre 2026)
+- Un `<video>` adentro de un `html` temporizado rompe el render (lint `video_nested_in_timed_element`): los videos
+  van siempre como `broll` (`"still": true` para corte seco sin zoom).
+- Un `broll` que arranca en 0 quedaba invisible en el estudio (se ocultaba y se mostraba en el mismo instante):
+  ya está arreglado en `build.py`; si algo en el segundo 0 no aparece, revisá eso primero.
+- `"blend": "screen"` en un `broll` (calendario flotando sobre quien habla) choca con lo de arriba: `mix-blend-mode`
+  sobre video puede verse en `snap.py` y no en el render. Hasta confirmarlo en un render, revisá ese tramo en un
+  cuadro del mp4; si no sale, horneá el blend con ffmpeg como la `light`.
+- Un riser largo usado desde su comienzo no se oye: la subida está al final. Usá `riser-tension`.
+- El estudio puede reescribir `notas.json` y `reel.json` con lo que tiene en memoria: después de tocar los JSON
+  desde afuera, reiniciá el estudio.
+- Pinterest: no uses su API interna (la deniegan los permisos); navegá la búsqueda y leé los `src` de la página.
+- Los subtítulos sobre una grabación de pantalla pisan el texto de la app: subilos (`"y"` del grupo).
+- Personitas en fila: que la última no salga del cuadro (5 por fila de 140-150 px entran).
+- Si un corte se come el final de una palabra ("parte", "importante"), alargá el `out` 0.1 s: Whisper marca el fin
+  antes de que termine de sonar.
+- Las capas de un collage llevan su propio `z-index`: sin `isolation:isolate` en el insert `html` se suben por
+  encima de los subtítulos (z 8) y la caja del subtítulo queda asomando detrás de un papel. Ya está en `build.py`.
+- No dejes vueltas a cámara de ~1 s entre dos collages a pantalla completa: se leen como un corte que quedó suelto.
+  Pegá un collage al otro o dale a la cámara al menos 2 s.
+- Un subtítulo con `box: true` asomaba como caja gris vacía en el cuadro en que arranca la palabra. Ahora la caja
+  entra junto con la primera palabra (`build.py`).

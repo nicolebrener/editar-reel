@@ -27,6 +27,9 @@ Los de `edl.json` están en segundos de cada clip original.
   `start`/`end` (start = `s` de la primera palabra).
 - `y`: altura de ese grupo (px desde arriba). `null` = la de `reel.json`.
 - `emph`: `null` o `{"color": n}` (índice de `accents`).
+- `ink`: color propio de ese grupo (`"#FFFFFF"`), para un subtítulo que cae sobre una escena oscura.
+- `yBg`: altura de ese grupo cuando cae sobre el color de `frame` (ahí `y` se ignora y va a `capY`): por ejemplo, abajo de la ventana.
+- `box`: `true` pone una caja oscura detrás de ese grupo (sobre una grabación de pantalla con mucho detalle).
 
 ## reel.json (lo escribe Claude en el paso 6)
 ```json
@@ -36,7 +39,8 @@ Los de `edl.json` están en segundos de cada clip original.
   "zooms":   [{"start": 3.2, "end": 5.0, "scale": 1.18, "ox": 0.5, "oy": 0.35}],
   "flashes": [7.76, 16.44],
   "music":   {"src": "assets/musica.mp3", "volume": 0.08},
-  "sfx":     {"gain": 1.0},
+  "sfx":     {"gain": 1.0},          # "map": {"pop": "click", "whoosh": null} cambia o apaga un sonido en todo el reel
+  "sounds":  [{"name": "pencil", "t": 12.3, "dur": 1.6, "gain": 1}],   # efectos sueltos; dur lo corta
   "inserts": [ ... ]
 }
 ```
@@ -80,6 +84,18 @@ verde: el look tiñe, no repinta.
 
 Arriba de `captions`, `titleFont` (las mismas fuentes) cambia la de los títulos detrás de la cabeza.
 
+### Video sobre fondo de color (`frame`)
+`"frame": {"on": true, "color": "#7FA2DE", "shape": "window", "parts": "alt"}` pone el video en una ventana
+redondeada (`window`), en una franja de lado a lado (`band`) o recortado parado sobre el color (`sticker`, necesita
+`cutout.webm`), y los subtítulos de esos tramos van sobre el color a la altura `capY`, nunca sobre la ventana. Un
+subtítulo o destacado que no se lee sobre el fondo (azul sobre azul) pasa a blanco o negro solo. `parts`: `alt`
+(bloques de frases de 2.5-5 s, uno sí y uno no; el gancho queda a pantalla completa), `all`, o `custom` con
+`"segments": [[3.2, 6.0], ...]` elegidos por Claude. La ventana: `top`, `height`, `side`, `radius`; el video adentro:
+`zoom` y `focus` (altura de la cara en el cuadro, 0-1: movelo hasta que la cara quede en el medio). HyperFrames
+ignora `clip-path` en video, así que el color se pinta encima (una caja con un `box-shadow` gigante) y el video se
+mueve con `#shift`. El preset "Collage" del estudio es el look completo: serif chica + destacados enormes en Poppins
+minúscula, sobre azul.
+
 ### Tipos de insert
 Todos llevan `type`, `start`, `end`. Opcional en todos: `sfx` (nombre del sonido, o `null` para ninguno).
 
@@ -88,7 +104,8 @@ Todos llevan `type`, `start`, `end`. Opcional en todos: `sfx` (nombre del sonido
 | `note` | `text` (o `lines` + `times`: cada línea se escribe cuando se dice), `src` (un sticker de hoja propio, PNG sin fondo, con `area` [izq, arriba, der, abajo] en fracciones = donde van los renglones), `x`, `y`, `w` (640), `rot`, `paper` (`lined`/`pink`), `font` (`caveat`/`dmserif`), `size`, `stickers` (pack para las esquinas, `null` = sin), `color` | tarjeta de cuaderno con renglones, margen, agujeros, clip y cinta; el texto se escribe solo. Va donde hay lugar (arriba de la cabeza o al costado), nunca sobre la cara: mientras está, bajá los subtítulos de ese momento al pecho (`"y": 1240` en `captions.json`) |
 | `title` | `text`, `behind`, `color`, `y`, `size`, `font` (`cal`/`hand`), `clipTop` | `behind: true` necesita `cutout.py`. `clipTop` = desde qué altura tapa la cabeza (default: deja ~80 % de la letra) |
 | `image` | `src`, `mode` (`card`/`sticker`/`full`), `x`, `y`, `w`, `maxH`, `rot` | `src` relativo al proyecto, en `assets/`, o `"sticker:<pack>/<nombre>"` de `~/reel-stickers` (`scripts/stickers.py list`) |
-| `broll` | igual que `image` + `mediaStart` | video sin sonido; `full` cubre todo el cuadro |
+| `broll` | igual que `image` + `mediaStart`, `still`, `opacity`, `blend` | video sin sonido; `full` cubre todo el cuadro `"still": true` = corte seco sin zoom ni whoosh (look collage); `opacity` + `"blend": "screen"` lo superpone sobre quien habla (el negro desaparece; verificalo en el render, ver `errores.md`) |
+| `html` | `file`, `js`, `z` (6), `sounds` (`[{name, t, dur, gain}]`, `t` relativo al inicio), `motion` | un collage de `collage.py` o una copia de `assets/fx/*`. En los archivos: `{ID}`, `{T0}`, `{T1}`, `{D}`; el JS usa `tl`. `"motion": true` si se mueve solo todo el tiempo (para `gaps.py`). Nunca un `<video>` adentro |
 | `scribble` | `text`, `x`, `y`, `w`, `rot`, `size`, `color` | Caveat, se escribe palabra por palabra |
 | `steps` | `items` (2-4 textos cortos), `times` (uno por item), `title`, `highlight` (índices), `y`, `color` | chips con flechas |
 | `profile` | `y`, `followers`, `posts`, `following`, `bio`, `avatar` | nombre y usuario salen de `config.json`; los números solo si la persona los da; `avatar` default `assets/avatar.jpg` (si no hay, iniciales) |

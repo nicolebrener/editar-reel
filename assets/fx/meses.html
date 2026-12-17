@@ -1,0 +1,18 @@
+<style>
+#{ID} .bg{position:absolute;inset:0;background:#0c0c0d}
+#{ID} .wheel{position:absolute;left:0;top:0;width:1080px;height:1920px;transform:rotate(-7deg);transform-origin:50% 50%}
+#{ID} .col{position:absolute;left:250px;top:0;width:900px;height:1920px;overflow:hidden}
+#{ID} .fade{-webkit-mask-image:linear-gradient(to bottom,transparent 18%,#000 40%,#000 60%,transparent 82%);mask-image:linear-gradient(to bottom,transparent 18%,#000 40%,#000 60%,transparent 82%)}
+#{ID} .soft{filter:blur(2.5px)}
+#{ID} .band{top:885px;height:150px}
+#{ID} .rail{position:absolute;left:0;top:0;width:900px}
+#{ID} .m{height:150px;line-height:150px;font:800 112px Manrope,Inter,sans-serif;letter-spacing:-1px;color:#6d6d70;white-space:nowrap}
+#{ID} .band .m{color:#fff}
+#{ID} .arrow{position:absolute;left:130px;top:885px;height:150px;line-height:150px;font:700 104px Manrope,Inter,sans-serif;color:#fff}
+</style>
+<div class="bg"></div>
+<div class="wheel">
+<div class="col fade soft"><div class="rail"><div class="m">ENERO</div><div class="m">FEBRERO</div><div class="m">MARZO</div><div class="m">ABRIL</div><div class="m">MAYO</div><div class="m">JUNIO</div><div class="m">JULIO</div><div class="m">AGOSTO</div><div class="m">SEPTIEMBRE</div><div class="m">OCTUBRE</div><div class="m">NOVIEMBRE</div><div class="m">DICIEMBRE</div></div></div>
+<div class="col band"><div class="rail" style="top:-885px"><div class="m">ENERO</div><div class="m">FEBRERO</div><div class="m">MARZO</div><div class="m">ABRIL</div><div class="m">MAYO</div><div class="m">JUNIO</div><div class="m">JULIO</div><div class="m">AGOSTO</div><div class="m">SEPTIEMBRE</div><div class="m">OCTUBRE</div><div class="m">NOVIEMBRE</div><div class="m">DICIEMBRE</div></div></div>
+<div class="arrow">&rarr;</div>
+</div>

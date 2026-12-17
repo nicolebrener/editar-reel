@@ -179,7 +179,13 @@ def upload(i, it, acc):
     thumbs = ''.join(f'<div class="up-f f{k}"><img src="{esc(f["src"])}"><svg viewBox="0 0 24 24"><path d="M9 7v10l8-5z"/>'
                      f'</svg><em>{esc(f.get("dur", ""))}</em></div>' for k, f in enumerate(files))
     title = it.get('title', 'Claude')
-    letters = ''.join(f'<i class="c{n}">{esc(ch) if ch != " " else "&nbsp;"}</i>' for n, ch in enumerate(prompt))
+    # letters grouped by word (a word never breaks) with real spaces between, so a long prompt wraps inside the box
+    letters, n = [], 0
+    for word in prompt.split(' '):
+        letters.append('<span class="up-wd">' + ''.join(f'<i class="c{n + k}">{esc(ch)}</i>'
+                                                        for k, ch in enumerate(word)) + '</span>')
+        n += len(word) + 1
+    letters = ' '.join(letters)
     mark = it.get('logo') == 'claude'
     hd = (burst('up-logo', '#D97757') if mark else '') + f'<span>{esc(title)}</span>'
     dot = burst('up-dot', '#D97757') if mark else '<span class="up-dot"></span>'
@@ -199,12 +205,14 @@ def upload(i, it, acc):
     step = max(0.03, min(0.07, (t_send - 0.12 - t_type) / max(1, len(prompt))))
     js.append(f'tl.fromTo("#{i} .up-ph",{{opacity:0.4}},{{opacity:0,duration:0.05}},{t_type:.3f});'
               f'tl.set("#{i} .up-ph",{{opacity:0}},{t_type + 0.05:.3f});')
-    for n in range(len(prompt)):
+    for n in (n for n, ch in enumerate(prompt) if ch != ' '):   # spaces have no element
         js.append(f'tl.fromTo("#{i} .up-typed .c{n}",{{opacity:0}},{{opacity:1,duration:0.01}},'
                   f'{t_type + step * (n + 1):.3f});')
     js += [f'tl.to("#{i} .up-send",{{scale:0.8,duration:0.08,yoyo:true,repeat:1}},{t_send - 0.1:.3f});',
            f'tl.to("#{i} .up-tray,#{i} .up-typed",{{opacity:0,duration:0.05}},{t_send:.3f});',
            f'tl.to("#{i} .up-ph",{{opacity:0.4,duration:0.05}},{t_send:.3f});',
+           # the sent text leaves the box, so the box shrinks back to one line and never covers the sent bubble
+           f'tl.set("#{i} .up-typed,#{i} .up-tray",{{display:"none"}},{t_send + 0.06:.3f});',
            f'tl.fromTo("#{i} .up-turn",{{y:120,opacity:0}},{{y:0,opacity:1,duration:0.35,ease:"power3.out"}},'
            f'{t_send:.3f});',
            f'tl.fromTo("#{i} .up-reply",{{y:30,opacity:0}},{{y:0,opacity:1,duration:0.3,ease:"power2.out"}},'
@@ -276,7 +284,9 @@ CSS = """
   border-radius:36px;padding:22px 24px 22px 32px;display:flex;flex-direction:column;gap:18px}
 .up-box .up-tray{justify-content:flex-start}.up-box .up-f{width:118px;height:190px;border-radius:16px}
 .up-box .up-f svg{width:38px;margin-left:-19px}.up-box .up-f em{font-size:17px}
-.up-line{position:relative;display:flex;align-items:center;min-height:76px;font-size:42px;font-weight:600}
+.up-line{position:relative;display:flex;align-items:flex-end;gap:24px;min-height:76px;font-size:42px;font-weight:600;
+  line-height:1.25}
+.up-typed{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}.up-wd{white-space:nowrap}
 .up-ph{position:absolute;left:0;opacity:.4}.up-typed i{font-style:normal;opacity:0}
 .up-send{margin-left:auto;width:76px;height:76px;border-radius:22px;background:var(--acc);display:flex;
   align-items:center;justify-content:center}

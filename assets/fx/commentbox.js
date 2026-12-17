@@ -1,0 +1,10 @@
+tl.fromTo("#{ID} .bx",{y:160,opacity:0},{y:0,opacity:1,duration:0.35,ease:"back.out(1.6)"},{T0});
+tl.set("#{ID} .ph",{display:"inline"},{T0});
+tl.set("#{ID} .ch",{display:"none"},{T0});
+tl.set("#{ID} .ph",{display:"none"},{T0}+0.45);
+tl.set("#{ID} .a0",{display:"inline"},{T0}+0.5);
+tl.set("#{ID} .a1",{display:"inline"},{T0}+0.62);
+tl.set("#{ID} .a2",{display:"inline"},{T0}+0.74);
+tl.set("#{ID} .a3",{display:"inline"},{T0}+0.86);
+tl.fromTo("#{ID} .cur",{opacity:1},{opacity:0,duration:0.2,yoyo:true,repeat:7,ease:"none"},{T0});
+tl.fromTo("#{ID} .send",{scale:1,backgroundColor:"#111115"},{scale:0.9,backgroundColor:"#2A5B98",duration:0.1,yoyo:true,repeat:1},{T0}+1.25);

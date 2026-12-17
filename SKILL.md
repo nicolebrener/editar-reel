@@ -15,7 +15,8 @@ y cada vuelta es un rebuild + render.
 Antes de armar el primer reel de la sesión leé `references/estilo.md` (el look), `references/animaciones.md`
 (qué ícono animado va con qué palabras), `references/pantalla-completa.md` (cortes que explican) y
 `references/errores.md`
-(cada trampa en la que ya caímos). `references/plan.md` tiene el formato completo de `edl.json`, `captions.json`
+(cada trampa en la que ya caímos). Si el reel va con el **look collage** (scrapbook: recortes reales de Pinterest,
+texto a mano, stop-motion), leé también `references/collage.md`. `references/plan.md` tiene el formato completo de `edl.json`, `captions.json`
 y `reel.json`. Todo sale en 4K (2160x3840): no hay que hacer nada para que no pierda calidad.
 
 ## Paso 0: setup (la primera vez, y si algo falla)
@@ -111,6 +112,22 @@ PY SK/scripts/snap.py <proyecto> auto    # o tiempos: 3.3,8.4,17.2
 Mirá `work/snaps.jpg`: nada tapa la cara, todo se lee, nada sale de la zona roja, los títulos detrás de la
 cabeza se ven al menos 70 %. Corregí y repetí.
 
+**Look collage** (si la persona lo pide, o pide más estímulo / que no se note IA): seguí `references/collage.md`.
+Pedile lo que solo ella tiene (grabaciones de pantalla, capturas reales, detrás de escena), bajá de Pinterest lo
+que falte (primero la biblioteca `assets/collage`, después `scripts/pinterest/`), escribí `collage.json` y sumá
+los collages como inserts `html`, los videos como `broll` con `"still": true`, y en `reel.json`
+`"autoZoom": false`, `"sfx": {"map": {"pop": "click", "ding": "click", "whoosh": null}}` y el `riser-tension` al
+principio. Animaciones hechas: `assets/fx/` (rueda de meses, paneo sobre un comentario, caja de comentario que se
+escribe); copialas a `<proyecto>/fx/` y ajustalas. Personaje en Remotion: `assets/remotion/EscenasPersonaje.tsx`.
+```bash
+PY SK/scripts/collage.py <proyecto>      # collage.json -> fx/*.html/js
+```
+
+**Huecos.** En todos los reels, antes de mostrar una versión:
+```bash
+PY SK/scripts/gaps.py <proyecto>         # tiene que decir OK: nunca más de 1.5 s sin algo nuevo en pantalla
+```
+
 ### 6b. Estudio en vivo (si la persona quiere elegir el look, o pide "abrime el estudio")
 ```bash
 PY SK/scripts/studio.py <proyecto>       # en segundo plano; imprime "ESTUDIO http://127.0.0.1:4321/"
@@ -121,7 +138,10 @@ colores, mayúsculas, sombra o caja, tamaño, altura, animación, zoom y sonidos
 renderizar en 4K. **Mientras el estudio está abierto, releé `reel.json` antes de tocarlo**: la persona lo cambia
 desde la página y no pises lo que eligió.
 El estudio tiene solapas: **Estilo** (looks y controles), **Textos** (corregir palabras y marcar o sacar destacados:
-escribe `captions.json`, así que releelo también), **Avisos** (lo que se sale de la zona segura, revisado solo después
+escribe `captions.json`, así que releelo también), **Notas** (la persona pausa, aprieta N o "+ Nota" y deja un
+comentario clavado en ese segundo: se guardan en `<proyecto>/notas.json` como `{t, text, done}`. Cuando diga "mirá mis
+notas", leelas, resolvé cada una en los JSON y marcala `"done": true` en el archivo; si una no se entiende, preguntá),
+**Avisos** (lo que se sale de la zona segura, revisado solo después
 de cada cambio) y **Render** (con tiempo estimado, cancelar y ver el resultado). La línea de tiempo marca destacados,
 cortes e inserts; tiene loop de la frase, cuadro a cuadro, vista con la interfaz de Instagram y modo foco. Las opciones del estudio están en `assets/studio/options.json`.
 
@@ -144,6 +164,9 @@ render como `vN+1`. Nunca pises versiones.
 ## Notas comunes y cómo resolverlas
 | Nota | Qué tocar |
 |---|---|
+| "acá pasa mucho tiempo sin nada" | `gaps.py`: sumá un recurso (o una capa al collage) en ese hueco, sobre la palabra que se dice |
+| "muy IA" | sin zooms animados, sin píldoras, sin rebotes, sin íconos propios: cambialo por un recorte real (`references/collage.md`) |
+| "esta palabra se corta" | `edl.json`: el `out` de esa toma +0.1 s -> `assemble.py` |
 | "esta palabra está mal" | `captions.json` (o `--fix` y `captions.py --force`) |
 | "el subtítulo me tapa" | `"y"` de ese grupo en `captions.json`, o `reel.json` `captions.y` |
 | "sacá esta toma / usá la otra" | `edl.json` -> `assemble.py` -> (cutout si hay títulos detrás) -> captions |

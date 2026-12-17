@@ -167,6 +167,32 @@
         "sparkles": true,
         "emphStickers": "girly"
       }
+    },
+    {
+      "label": "Collage",
+      "hint": "Como tu referencia: el video en una ventana sobre fondo azul, palabras en serif chica y los destacados enormes en sans redondeada",
+      "captions": {
+        "style": "clean",
+        "font": "dmserif",
+        "emphFont": "poppins",
+        "color": "#FFFFFF",
+        "emphColor": "#9CBBEA",
+        "case": "lower",
+        "emphCase": "lower",
+        "emphItalic": false,
+        "shadow": "light",
+        "anim": "pop",
+        "emphSfx": "pop",
+        "size": 96,
+        "emphSize": 150,
+        "y": 1240
+      },
+      "set": {
+        "frame.on": true,
+        "frame.color": "#7FA2DE",
+        "frame.shape": "window",
+        "autoZoom": true
+      }
     }
   ],
   "presetKeys": [
@@ -191,6 +217,136 @@
     "emphStickers"
   ],
   "groups": [
+    {
+      "label": "Fondo de color",
+      "controls": [
+        {
+          "key": "frame.on",
+          "label": "Video sobre fondo de color",
+          "type": "toggle"
+        },
+        {
+          "key": "frame.color",
+          "label": "Color del fondo",
+          "type": "color",
+          "choices": [
+            "#7FA2DE",
+            "#9B7FD8",
+            "#E2577F",
+            "#E07A4F",
+            "#7FA86A",
+            "#E8B53E",
+            "#F3EEE6",
+            "#141416"
+          ]
+        },
+        {
+          "key": "frame.texture",
+          "label": "Textura del fondo",
+          "type": "segment",
+          "choices": [
+            {
+              "v": null,
+              "label": "Liso"
+            },
+            {
+              "v": "tela-azul",
+              "label": "Tela azul"
+            },
+            {
+              "v": "papel-crema",
+              "label": "Papel crema"
+            }
+          ],
+          "hint": "Con textura, la ventana lleva un borde blanco de papel recortado"
+        },
+        {
+          "key": "frame.shape",
+          "label": "Cómo va el video",
+          "type": "segment",
+          "choices": [
+            {
+              "v": "window",
+              "label": "Ventana"
+            },
+            {
+              "v": "band",
+              "label": "Franja"
+            },
+            {
+              "v": "sticker",
+              "label": "Recortada"
+            }
+          ],
+          "hint": "Recortada te saca del fondo y te deja parada sobre el color (tarda ~1 min más en armarse)"
+        },
+        {
+          "key": "frame.parts",
+          "label": "Cuándo",
+          "type": "segment",
+          "choices": [
+            {
+              "v": "alt",
+              "label": "Alternado"
+            },
+            {
+              "v": "all",
+              "label": "Todo el video"
+            },
+            {
+              "v": "custom",
+              "label": "Como lo armé"
+            }
+          ]
+        },
+        {
+          "key": "frame.height",
+          "label": "Alto de la ventana",
+          "type": "range",
+          "min": 520,
+          "max": 870,
+          "step": 10,
+          "unit": "px"
+        },
+        {
+          "key": "frame.top",
+          "label": "Dónde empieza",
+          "type": "range",
+          "min": 480,
+          "max": 760,
+          "step": 10,
+          "unit": "px"
+        },
+        {
+          "key": "frame.zoom",
+          "label": "Zoom adentro",
+          "type": "range",
+          "min": 0.88,
+          "max": 1.4,
+          "step": 0.02,
+          "unit": "×"
+        },
+        {
+          "key": "frame.focus",
+          "label": "Altura de tu cara en el video",
+          "type": "range",
+          "min": 0.25,
+          "max": 0.65,
+          "step": 0.01,
+          "unit": "",
+          "hint": "Movelo hasta que tu cara quede en el medio de la ventana"
+        },
+        {
+          "key": "frame.capY",
+          "label": "Altura de los subtítulos sobre el color",
+          "type": "range",
+          "min": 220,
+          "max": 520,
+          "step": 10,
+          "unit": "px"
+        }
+      ]
+    },
     {
       "label": "Color de la imagen",
       "controls": [

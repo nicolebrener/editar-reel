@@ -111,6 +111,24 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .row.em input{font-weight:700;color:var(--acc)}
 .row .star{border:0;background:none;font-size:16px;color:#4a4b52;width:28px;flex:none;padding:2px}
 .row.em .star{color:var(--acc)}
+/* notes */
+#tl .note{position:absolute;bottom:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50% 50% 50% 0;
+  transform:rotate(-45deg);background:var(--err);box-shadow:0 0 0 2px var(--panel);cursor:pointer}
+#tl .note.done{background:#55575f}
+.nbox{border:1px solid var(--line);background:var(--panel2);border-radius:var(--r);padding:10px;margin:8px 0 12px}
+.nbox label{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px}
+.nbox label b{color:var(--err);font-variant-numeric:tabular-nums}
+.nbox textarea{width:100%;min-height:64px;resize:vertical;border:1px solid var(--line);border-radius:9px;background:var(--panel);
+  color:var(--tx);font:inherit;padding:8px 10px;box-sizing:border-box}
+.nbox textarea:focus{outline:0;border-color:var(--err)}
+.nbox .acts{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:#6f7078}
+.note-item{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);background:var(--panel2);
+  border-radius:11px;padding:8px 9px;margin-bottom:6px}
+.note-item .t{border:0;background:none;color:var(--err);font-variant-numeric:tabular-nums;font-weight:600;padding:2px;flex:none}
+.note-item p{flex:1;margin:2px 0;white-space:pre-wrap;word-break:break-word}
+.note-item.done{opacity:.5}.note-item.done p{text-decoration:line-through}
+.note-item .x{border:0;background:none;color:var(--mut);font-size:15px;padding:2px 4px;flex:none}
+.note-item .x.ok{color:var(--ok)}
 /* warnings */
 .warn-item{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--line);
   background:var(--panel2);border-radius:11px;padding:9px 11px;margin-bottom:6px}
@@ -167,13 +185,14 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <button class="icon" id="nextE" title="Destacado siguiente (K)">★⟩</button>
       <span id="time">0:00.0 / 0:00</span>
       <span class="grow"></span>
+      <button class="icon" id="notebtn" title="Dejar una nota en este segundo (N)">+ Nota</button>
       <button class="icon" id="loopbtn" title="Repetir la frase actual (L)">Loop</button>
       <button class="icon" id="mute" title="Sonido (M)">Sonido</button>
       <button class="icon" id="safebtn" title="Zona segura de Reels">Zona</button>
       <button class="icon" id="igbtn" title="Ver con la interfaz de Instagram encima (I)">Vista IG</button>
     </div>
     <div id="keys"><b>Espacio</b> play · <b>←/→</b> 1 s · <b>, .</b> cuadro · <b>J/K</b> destacado · <b>L</b> loop ·
-      <b>I</b> Instagram · <b>F</b> foco · <b>⌘Z</b> deshacer</div>
+      <b>N</b> nota · <b>I</b> Instagram · <b>F</b> foco · <b>⌘Z</b> deshacer</div>
   </section>
   <aside id="panel"></aside>
 </main>
@@ -414,8 +433,19 @@ function scanSafe() {
     const inner = el.querySelector('.arcsvg text, .cap-in, .title-in, .frame, .note-in, .num-in, .anim-in') || el;
     const r = inner.getBoundingClientRect();
     if (!r.width || !r.height) continue;
+    // a big title's line box is taller than its letters: measure the ink, so a "1" at 400px isn't flagged for empty space
+    let inkTop = r.top;
+    if (inner.classList.contains('title-in')) {
+      const cs = getComputedStyle(inner);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const m = ctx.measureText(inner.textContent.split('\n')[0]);
+      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+      const gap = (lh - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
+      if (gap > 0) inkTop += gap * (r.height / inner.offsetHeight || 1);
+    }
     const out = [];
-    if (r.top < z.top - 4) out.push('arriba');
+    if (inkTop < z.top - 4) out.push('arriba');
     if (r.bottom > z.bottom + 4) out.push('abajo');
     if (r.left < z.left - 4) out.push('a la izquierda');
     if (r.right > z.right + 4 || (r.bottom > z.right_low_from && r.right > z.right_low + 4)) out.push('a la derecha');
@@ -459,8 +489,13 @@ function drawTimeline() {
       style: `left:${pct(it.start)};width:calc(${pct(it.end)} - ${pct(it.start)});top:${row * 11}px;` +
         `background:${INS_COLORS[it.type] || '#6a6c74'}` }));
   }
+  const noteLane = h('div', { class: 'lane', style: 'bottom:0;height:0' });
+  for (const n of notes) {
+    noteLane.append(h('div', { class: 'note' + (n.done ? ' done' : ''), title: `${fmt(n.t)} · ${n.text}`, style: `left:${pct(n.t)}`,
+      onpointerdown: (e) => { e.stopPropagation(); const s = player(); if (s) { s.pause(); s.seek(n.t); } tab = 'notas'; store.set('tab', tab); drawPanel(); } }));
+  }
   const head = h('div', { class: 'lane', style: 'top:0;bottom:0' }, h('div', { class: 'head', id: 'head' }));
-  tl.append(capLane, insLane, head);
+  tl.append(capLane, insLane, noteLane, head);
 }
 
 function seekFromTimeline(e) {
@@ -658,15 +693,103 @@ function textsTab(p) {
   lastRow = -1;
 }
 
+// ---------------------------------------------------------------- notes
+// "En el 0:17 sacá el chanchito": a note pinned to a second, saved in notas.json for Claude to read and act on.
+let notes = [];
+let noteDraft = '';
+let noteAt = null;     // the second the note being written is pinned to
+let noteGone = [];     // ids deleted here, so the merge on the server drops them
+const openNotes = () => notes.filter((n) => !n.done).length;
+
+async function saveNotes() {
+  drawTimeline();
+  drawTabs();
+  try {
+    // the server merges with notas.json (Claude marks notes done there), newest change of each note wins
+    const r = await fetch('/api/notes', { method: 'POST', body: JSON.stringify({ notes, deleted: noteGone }) });
+    if (!r.ok) throw new Error(r.status);
+    notes = (await r.json()).notes || notes;
+    noteGone = [];
+    drawTimeline();
+    drawTabs();
+    if (tab === 'notas') drawPanel();
+    status('nota guardada', 'ok');
+  } catch (e) { status('no se pudo guardar la nota', 'err'); }
+}
+
+// coming back to the page picks up the notes Claude resolved in the meantime
+window.addEventListener('focus', async () => {
+  try {
+    const st = await (await fetch('/api/state')).json();
+    if (Array.isArray(st.notes)) { notes = st.notes; drawTimeline(); drawTabs(); if (tab === 'notas' && !noteDraft) drawPanel(); }
+  } catch (e) { /* keep what we have */ }
+});
+
+function startNote() {
+  const st = player();
+  if (st) { st.pause(); noteAt = +st.time.toFixed(2); }
+  if (document.body.classList.contains('focus')) setFocus(false);
+  tab = 'notas';
+  store.set('tab', tab);
+  drawPanel();
+  const ta = $('#notetext');
+  if (ta) ta.focus();
+}
+
+function addNote() {
+  const text = noteDraft.trim();
+  if (!text) return;
+  const st = player();
+  const t = noteAt ?? (st ? +st.time.toFixed(2) : 0);
+  const now = new Date().toISOString();
+  notes.push({ id: Date.now().toString(36), t, text, done: false, created: now, updated: now });
+  notes.sort((a, b) => a.t - b.t);
+  noteDraft = '';
+  noteAt = null;
+  saveNotes();
+  drawPanel();
+}
+
+function notesTab(p) {
+  const st = player();
+  const at = noteAt ?? (st ? st.time : 0);
+  const ta = h('textarea', { id: 'notetext', placeholder: 'Qué cambiarías acá… (ej: sacá el chanchito, este emoji más chico, acá va fondo azul)',
+    onfocus: () => { const s = player(); if (s) { s.pause(); if (noteAt === null) { noteAt = +s.time.toFixed(2); drawLabel(); } } },
+    oninput: (e) => { noteDraft = e.target.value; },
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addNote(); }
+      if (e.key === 'Escape') { noteDraft = ''; noteAt = null; e.target.value = ''; e.target.blur(); drawPanel(); }
+    } });
+  ta.value = noteDraft;
+  const lab = h('b', {}, fmt(at));
+  const drawLabel = () => { lab.textContent = fmt(noteAt ?? (player() ? player().time : 0)); };
+  p.append(h('p', { class: 'hint' }, 'Pausá donde quieras cambiar algo y escribí la nota: queda clavada en ese segundo ' +
+      '(marca roja en la línea de tiempo). Después decile a Claude "mirá mis notas" y las resuelve una por una.'),
+    h('div', { class: 'nbox' }, h('label', {}, 'Nota en el segundo', lab), ta,
+      h('div', { class: 'acts' }, h('span', {}, 'Enter guarda · Shift+Enter nueva línea · Esc cancela'),
+        h('button', { class: 'btn main', onclick: addNote }, 'Guardar nota'))));
+  if (!notes.length) p.append(h('p', { class: 'hint' }, 'Todavía no hay notas.'));
+  for (const n of notes) {
+    p.append(h('div', { class: 'note-item' + (n.done ? ' done' : '') },
+      h('button', { class: 't', title: 'Ir a este momento', onclick: () => { const s = player(); if (s) { s.pause(); s.seek(n.t); } } }, fmt(n.t)),
+      h('p', {}, n.text),
+      h('button', { class: 'x' + (n.done ? ' ok' : ''), title: n.done ? 'Marcar como pendiente' : 'Marcar como resuelta',
+        onclick: () => { n.done = !n.done; n.updated = new Date().toISOString(); saveNotes(); drawPanel(); } }, '✓'),
+      h('button', { class: 'x', title: 'Borrar la nota',
+        onclick: () => { notes = notes.filter((x) => x !== n); noteGone.push(n.id); saveNotes(); drawPanel(); } }, '✕')));
+  }
+}
+
 // ---------------------------------------------------------------- tabs and panel
-const TABS = [['estilo', 'Estilo'], ['textos', 'Textos'], ['avisos', 'Avisos'], ['render', 'Render']];
+const TABS = [['estilo', 'Estilo'], ['textos', 'Textos'], ['notas', 'Notas'], ['avisos', 'Avisos'], ['render', 'Render']];
 function drawTabs() {
   const t = $('#tabs');
   if (!t) return;
   t.innerHTML = '';
   for (const [id, label] of TABS) {
     t.append(h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; store.set('tab', id); drawPanel(); } },
-      label, id === 'avisos' && warnings.length ? h('span', { class: 'n' }, String(warnings.length)) : null));
+      label, id === 'avisos' && warnings.length ? h('span', { class: 'n' }, String(warnings.length)) : null,
+      id === 'notas' && openNotes() ? h('span', { class: 'n', style: 'background:var(--err);color:#fff' }, String(openNotes())) : null));
   }
 }
 
@@ -686,6 +809,8 @@ function drawPanel() {
     for (const g of S.options.groups) p.append(h('h2', {}, g.label), ...g.controls.map(control));
   } else if (tab === 'textos') {
     textsTab(p);
+  } else if (tab === 'notas') {
+    notesTab(p);
   } else if (tab === 'avisos') {
     p.append(h('p', { class: 'hint' }, 'Todo lo que se sale de la zona segura de Reels: ahí lo tapan los botones, el nombre ' +
       'o la descripción. Se revisa solo después de cada cambio. Tocá uno para ir a ese momento con la zona marcada.'));
@@ -777,6 +902,7 @@ async function start() {
   S = await (await fetch('/api/state')).json();
   reel = S.reel;
   caps = S.captions || [];
+  notes = S.notes || [];
   values = S.values;
   document.title = `${S.options.title || 'Estudio'} · ${S.name}`;
   $('#title').textContent = S.options.title || 'Estudio';
@@ -803,6 +929,7 @@ $('#nextE').onclick = () => jumpEmph(1);
 $('#back1').onclick = () => step(-1);
 $('#fwd1').onclick = () => step(1);
 $('#loopbtn').onclick = toggleLoop;
+$('#notebtn').onclick = startNote;
 $('#focusbtn').onclick = () => setFocus(!document.body.classList.contains('focus'));
 $('#safebtn').onclick = () => toggleOverlay('#safe', '#safebtn');
 $('#igbtn').onclick = () => toggleOverlay('#ig', '#igbtn');
@@ -835,6 +962,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'j') jumpEmph(-1);
   else if (k === 'k') jumpEmph(1);
   else if (k === 'l') toggleLoop();
+  else if (k === 'n') { e.preventDefault(); startNote(); }
   else if (k === 'i') toggleOverlay('#ig', '#igbtn');
   else if (k === 'm') $('#mute').click();
   else if (k === 'f') setFocus(!document.body.classList.contains('focus'));

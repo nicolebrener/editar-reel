@@ -341,7 +341,8 @@ def make_handler(studio):
                     'instagram': common.load_config().get('instagram', ''),   # only for the Instagram preview overlay
                     'values': studio.values(reel), 'duration': studio.duration(), 'safe': common.SAFE,
                     'size': [common.W, common.H], 'renders': studio.renders(), 'render': studio.render,
-                    'options': studio.options()}
+                    'options': studio.options(),
+                    'notes': common.read_json(os.path.join(studio.project, 'notas.json'), [])}
 
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
@@ -378,6 +379,25 @@ def make_handler(studio):
                     return self.send_json({'ok': False, 'log': 'reel inválido'}, 400)
                 ok, log = studio.save_reel(reel, caps)
                 return self.send_json({'ok': ok, 'log': log, 'values': studio.values(reel)})
+            if path == '/api/notes':
+                # the person's notes, second by second, for Claude to read: notas.json in the project
+                # merged with the file, not overwritten: Claude marks notes done in notas.json while the page is open
+                data = json.loads(body or b'{}')
+                if isinstance(data, list):
+                    data = {'notes': data}
+                if not isinstance(data, dict) or not isinstance(data.get('notes'), list):
+                    return self.send_json({'ok': False}, 400)
+                f = os.path.join(studio.project, 'notas.json')
+                when = lambda n: n.get('updated') or n.get('created') or ''
+                merged = {n['id']: n for n in common.read_json(f, []) if isinstance(n, dict) and 'id' in n}
+                for n in data['notes']:
+                    if isinstance(n, dict) and 'id' in n and (n['id'] not in merged or when(n) >= when(merged[n['id']])):
+                        merged[n['id']] = n
+                for gone in data.get('deleted') or []:
+                    merged.pop(gone, None)
+                notes = sorted(merged.values(), key=lambda n: n.get('t', 0))
+                common.write_json(f, notes)
+                return self.send_json({'ok': True, 'notes': notes})
             if path == '/api/render/cancel':
                 return self.send_json({'ok': studio.cancel_render()})
             if path == '/api/render':

@@ -22,6 +22,10 @@ reel.json, the creative plan. Every key is optional; times are seconds on the fi
     {"type": "profile",  "start": 20, "end": 23.5, "followers": "12,4 mil", "posts": "210"},
     {"type": "webm",     "src": "assets/insert.webm", "start": 16, "end": 19, "x": 90, "y": 260, "w": 900}
   ],
+  "frame": {"on": true, "color": "#7FA2DE", "shape": "window", "parts": "alt"},
+                                    # the picture in a window ("window"), a band ("band") or cut out ("sticker",
+                                    # needs cutout.webm) on a solid colour, captions on the colour at capY.
+                                    # parts: "alt" every other block of phrases, "all", or "custom" + "segments"
   "sfx": {"gain": 1.0}              # 0 turns all sound effects off
 }
 colors: an integer picks config colors.accents[n]; a "#hex" string is used as is.
@@ -31,6 +35,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -43,7 +48,8 @@ import common  # noqa: E402
 W, H, SAFE = common.W, common.H, common.SAFE
 SFX_BASE = {'pop': 0.32, 'click': 0.45, 'ding': 0.22, 'rise': 0.25, 'bass': 0.4, 'whoosh': 0.3,
             'whoosh-blow': 0.3, 'whoosh-simple': 0.3, 'swoosh': 0.3, 'riser-short': 0.25, 'riser-long': 0.2,
-            'typing': 0.3, 'camera': 0.4, 'mouse-click': 0.4}
+            'typing': 0.3, 'camera': 0.4, 'mouse-click': 0.4, 'helicopter': 0.85, 'pencil': 0.32,
+            'riser-tension': 0.2}
 
 
 _SFX_LEN = {}
@@ -85,8 +91,8 @@ def clipped_cutout(project, clips):
         # y is in composition pixels; the cutout can be 4K. Outside the title windows the cutout goes fully
         # transparent: the person comes from aroll itself (no second compression on the face)
         k = media_size(src)[1] / H
-        boxes = ','.join(f"drawbox=x=0:y=0:w=iw:h={round(y * k)}:color=black@0:t=fill:replace=1:"
-                         f"enable='between(t,{s:.3f},{e:.3f})'" for s, e, y in clips)
+        boxes = ','.join([f"drawbox=x=0:y=0:w=iw:h={round(y * k)}:color=black@0:t=fill:replace=1:"
+                         f"enable='between(t,{s:.3f},{e:.3f})'" for s, e, y in clips if y > 0] + ['null'])
         inside = '+'.join(f'between(t,{s:.3f},{e:.3f})' for s, e, _ in clips)
         boxes += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@0:t=fill:replace=1:enable='not({inside})'"
         common.say('preparando el recorte para los títulos detrás de la cabeza (~1 min)')
@@ -98,6 +104,13 @@ def clipped_cutout(project, clips):
 
 
 def media_size(path):
+    if path.lower().endswith('.svg'):   # drawn stickers: the viewBox is the size (ffprobe says 0x0)
+        try:
+            with open(path, encoding='utf-8') as f:
+                m = re.search(r"viewBox=['\"][\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)", f.read(2000))
+            return (round(float(m[1])), round(float(m[2]))) if m else (1080, 1080)
+        except OSError:
+            return 1080, 1080
     try:
         info = common.ffprobe(path)
         v = next(s for s in info['streams'] if s['codec_type'] == 'video')
@@ -131,12 +144,13 @@ class Comp:
     def anim(self, js):
         self.tl.append(js)
 
-    def sfx(self, name, t, gain=1.0):
+    def sfx(self, name, t, gain=1.0, dur=None):
         g = self.cfg.get('_sfx_gain', 1.0) * gain
+        name = self.cfg.get('_sfx_map', {}).get(name, name)   # reel.json sfx.map: {"pop": "click", "whoosh": null}
         if not name or g <= 0 or t < 0:
             return
         i = self.uid('sfx')
-        d = sfx_length(name)
+        d = sfx_length(name) if dur is None else min(dur, sfx_length(name))
         self.audio.append(f'<audio id="{i}" src="assets/sfx/{name}.mp3" data-start="{t:.3f}" '
                           f'data-duration="{d:.3f}" data-track-index="{100 + len(self.audio)}" '
                           f'data-volume="{SFX_BASE.get(name, .3) * g:.3f}"></audio>')
@@ -309,6 +323,7 @@ def studio_values(reel, cfg):
     vals.update({'titleFont': reel.get('titleFont', 'cal'), 'autoZoom': reel.get('autoZoom', True),
                  'grade': reel.get('grade'), 'gradeAmount': reel.get('gradeAmount', 1.0),
                  'sfx.gain': reel.get('sfx', {}).get('gain', 1.0)})
+    vals.update({f'frame.{k}': v for k, v in frame_opts(reel).items() if k != 'segments'})
     return vals
 
 
@@ -320,10 +335,123 @@ def cased(t, mode, sentence_start=False):
     return t
 
 
+def ink_on_ground(bg):
+    """Text on the frame colour: white like the reference, dark only on a really light ground (cream paper)."""
+    return '#FFFFFF' if contrast('#FFFFFF', bg) >= 1.8 else '#111115'
+
+
 def ink_on(bg):
     """Black or white text for a coloured ground."""
     r, g, b = (int(bg.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4))
     return '#111115' if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else '#FFFFFF'
+
+
+def contrast(a, b):
+    """WCAG contrast ratio between two "#rrggbb" colours."""
+    def lum(c):
+        ch = [int(c.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        ch = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in ch]
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+# the picture in a window (or a band, or cut out like a sticker) on a solid colour, captions on the colour
+# above it. Every key can be overridden in reel.json "frame" (the studio does exactly that)
+FRAME = {'on': False, 'color': '#7FA2DE', 'shape': 'window', 'parts': None, 'top': 600, 'height': 820,
+         'side': 64, 'radius': 48, 'zoom': 1.1, 'focus': 0.42, 'capY': 300, 'segments': None, 'texture': None}
+
+
+TEXTURE_COLOR = {'tela-azul': '#85A0D2', 'papel-crema': '#F2ECE2'}   # the average colour of each texture
+
+
+def texture_src(c, tex):
+    """A texture name from assets/textures ("tela-azul", "papel-crema") or an image path in the project."""
+    if not tex:
+        return None
+    if os.path.exists(os.path.join(common.SKILL_DIR, 'assets', 'textures', f'{tex}.jpg')):
+        return f'assets/textures/{tex}.jpg'
+    if not os.path.exists(os.path.join(c.project, tex)):
+        common.die(f'frame.texture: no existe "{tex}"')
+    return tex
+
+
+def rounded_hole(x, y, w, h, r):
+    """An evenodd path: the whole frame minus a rounded rectangle (for clip-path, which works on divs)."""
+    return (f'M0 0H{W}V{H}H0Z M{x + r} {y}H{x + w - r}A{r} {r} 0 0 1 {x + w} {y + r}V{y + h - r}'
+            f'A{r} {r} 0 0 1 {x + w - r} {y + h}H{x + r}A{r} {r} 0 0 1 {x} {y + h - r}V{y + r}'
+            f'A{r} {r} 0 0 1 {x + r} {y}Z')
+
+
+def frame_opts(reel):
+    fr = dict(FRAME)
+    fr.update({k: v for k, v in (reel.get('frame') or {}).items() if k in FRAME})
+    fr['parts'] = fr['parts'] or ('custom' if fr['segments'] else 'alt')
+    fr['color'] = TEXTURE_COLOR.get(fr['texture'], fr['color'])   # captions pick their ink against this
+    return fr
+
+
+def frame_spans(fr, caps, total):
+    """(start, end, shape) of every stretch on the colour.
+    custom segments are [start, end] or [start, end, "window" | "band" | "sticker"] to mix shapes in one reel.
+    alt: the reel's phrases in blocks of at least ~2.5 s, every other block (the hook stays full screen)."""
+    if not fr['on']:
+        return []
+    if fr['parts'] == 'all' or not caps:
+        return [(0.0, total, fr['shape'])]
+    if fr['parts'] == 'custom' and fr['segments']:
+        return [(float(sg[0]), float(sg[1]), sg[2] if len(sg) > 2 else fr['shape']) for sg in fr['segments']]
+    starts = [0.0]
+    for prev, g in zip(caps, caps[1:]):
+        long = g['start'] - starts[-1]
+        pause = g['words'][0].get('ss') or g['start'] - prev['end'] > 0.15
+        if (pause and long >= 2.5) or long >= 5:   # a new block at a pause, and never a block longer than ~5 s
+            starts.append(g['start'])
+    bounds = starts + [total]
+    return [(bounds[i], bounds[i + 1], fr['shape']) for i in range(1, len(bounds) - 1, 2)]
+
+
+def build_frame(c, fr, spans):
+    """The colour around the picture. HyperFrames ignores clip-path on video, so the colour is painted over it:
+    a window whose huge box-shadow covers everything outside it. The sticker shape puts the colour between the
+    picture and the cutout instead. #shift moves the picture so the face sits in the middle of the window."""
+    c.anim('tl.set("#shift",{y:0,scale:1},0);')
+    tex = texture_src(c, fr['texture'])
+    ground = f'background:{fr["color"]}' + (f' url({esc(tex)}) center/cover' if tex else '')
+    for s, e, shape in spans:
+        i = c.uid('frame')
+        dur = e - s
+        if shape == 'sticker':
+            k = fr['zoom'] * 0.92
+            ty = H * (1 - k)    # the person stands on the bottom edge, smaller, with colour above the head
+            c.add(2, f'<div id="{i}" class="clip fbg" data-start="{s:.3f}" data-duration="{dur:.3f}" '
+                     f'data-track-index="4" style="{ground}"></div>')
+            c.clips.append((s, e, 0))
+        else:
+            band = shape == 'band'
+            side, rad = (0, 0) if band else (fr['side'], fr['radius'])
+            top, hh = fr['top'], fr['height']
+            k = max(fr['zoom'], (W - 2 * side) / W)
+            ty = top + hh / 2 - k * H * fr['focus']    # focus: the height of the face in the picture (0-1)
+            ty = min(top, max(top + hh - k * H, ty))    # the picture always fills the window
+            box = f'left:{side}px;top:{top}px;width:{W - 2 * side}px;height:{hh}px;border-radius:{rad}px'
+            if tex:   # a texture: the image with a window-shaped hole, and a white paper edge round the window
+                edge = 0 if band else 12
+                hole = rounded_hole(side - edge, top - edge, W - 2 * (side - edge), hh + 2 * edge, rad + edge)
+                c.add(1, f'<div id="{i}" class="clip fset" data-start="{s:.3f}" data-duration="{dur:.3f}" '
+                         f'data-track-index="3" style="transform-origin:50% {top + hh / 2:.0f}px">'
+                         f'<div class="ftex" style="{ground};clip-path:path(evenodd,\'{hole}\')"></div>'
+                         f'<div class="fwin" style="{box};box-shadow:0 0 0 {edge}px #fff,'
+                         f'0 {14 + edge}px 40px rgba(20,24,60,.22)"></div></div>')
+            else:
+                c.add(1, f'<div id="{i}" class="clip fset" data-start="{s:.3f}" data-duration="{dur:.3f}" '
+                         f'data-track-index="3" style="transform-origin:50% {top + hh / 2:.0f}px">'
+                         f'<div class="fwin" style="{box};box-shadow:0 0 0 {2 * H}px {fr["color"]}"></div></div>')
+            c.anim(f'tl.fromTo("#{i}",{{scale:1.07}},{{scale:1,duration:0.3,ease:"power3.out"}},{s:.3f});')
+        c.anim(f'tl.set("#shift",{{y:{ty:.1f},scale:{k:.3f}}},{s:.3f});')
+        c.anim(f'tl.set("#shift",{{y:0,scale:1}},{e:.3f});')
+        c.sfx('whoosh', s - 0.05, 0.5)
+    return any(shape == 'sticker' for _, _, shape in spans)
 
 
 def arc_path(y, sag):
@@ -366,10 +494,11 @@ def caption_css(st):
     return css
 
 
-def build_captions(c, caps, st):
+def build_captions(c, caps, st, fr=None, spans=()):
     cfg = c.cfg
     pop = st['anim'] == 'pop'
     for k, g in enumerate(caps):
+        onbg = any(s <= g['start'] < e for s, e, _ in spans)
         gid = f'cap-{esc(g["id"])}'
         end = g['end']
         if k + 1 < len(caps):   # never two captions on screen at once (hand edits can leave ends overlapping)
@@ -381,11 +510,15 @@ def build_captions(c, caps, st):
             # accents in rotation
             own = g['emph'].get('color')
             col = own if isinstance(own, str) and own.startswith('#') else (st['emphColor'] or color(cfg, own))
+            if onbg and contrast(col, fr['color']) < 2:   # a blue word on the blue: white (or black) instead
+                col = ink_on_ground(fr['color'])
+            col = g.get('ink') or col   # a group's own ink (captions.json "ink"): e.g. white over a dark scene
             texts = [cased(w['t'], st['emphCase']) for w in g['words']]
             ratio = FONTS[st['emphFont']]['ratio'] * (UPPER if st['emphCase'] == 'upper' else 1)
             # the emphasis tilts and grows 6 %: keep it inside the safe zone
             fs = fit_size(' '.join(texts), st['emphSize'], max_w=W - 2 * 100, ratio=ratio)
-            y = g.get('y') or (st['y'] - (30 if pop else 0))
+            # on the colour the captions always sit at capY: a hand-placed y was for the full-screen picture
+            y = g.get('yBg') if onbg and g.get('yBg') else fr['capY'] if onbg else g.get('y') or (st['y'] - (30 if pop else 0))
             words = ''.join(f'<span class="w e" style="color:{col};font-size:{fs}px">{esc(t)}</span>' for t in texts)
             if st['emphBox'] == 'pill' and not st['curve']:
                 words = f'<span class="pill" style="background:{col};color:{ink_on(col)}">{words}</span>'
@@ -395,13 +528,28 @@ def build_captions(c, caps, st):
             texts = [cased(w['t'], st['case'], w.get('ss')) for w in g['words']]
             ratio = FONTS[st['font']]['ratio'] * (UPPER if st['case'] == 'upper' else 1)
             fs = fit_size(' '.join(texts), st['size'], ratio=ratio)
-            y = g.get('y') or st['y']
-            words = ''.join(f'<span class="w" style="font-size:{fs}px">{esc(t)}</span>' for t in texts)
+            y = g.get('yBg') if onbg and g.get('yBg') else fr['capY'] if onbg else g.get('y') or st['y']
+            ink = ''
+            if onbg and contrast(st['color'], fr['color']) < 2:
+                ink = f'color:{ink_on_ground(fr["color"])};'
+            if g.get('ink'):
+                ink = f'color:{g["ink"]};'
+            # a word with "hl": true is highlighted inside the phrase (emphasis font and colour, same size)
+            ecol = st['emphColor'] or color(cfg, 0)
+            words = ''.join(f'<span class="w e" style="color:{ecol};font-size:{fs}px">{esc(t)}</span>' if w.get('hl')
+                            else f'<span class="w" style="{ink}font-size:{fs}px">{esc(t)}</span>'
+                            for t, w in zip(texts, g['words']))
         if st['curve']:
             build_arc_caption(c, g, k, gid, dur, texts, is_emph, col if is_emph else None, y, st)
             continue
-        c.add(8, f'<div id="{gid}" class="clip cap" data-start="{g["start"]:.3f}" data-duration="{dur:.3f}" '
-                 f'data-track-index="8" style="top:{y}px"><div class="cap-in">{words}</div></div>')
+        # captions.json "box": true puts a dark box behind that group (over a busy screen recording)
+        box = (' style="background:rgba(14,14,16,.78);border-radius:28px;padding:6px 30px 14px"'
+               if g.get('box') else '')
+        c.add(8, f'<div id="{gid}" class="clip cap{" onbg" if onbg else ""}" data-start="{g["start"]:.3f}" data-duration="{dur:.3f}" '
+                 f'data-track-index="8" style="top:{y}px"><div class="cap-in"{box}>{words}</div></div>')
+        if g.get('box'):   # the box comes in with the first word: otherwise an empty dark box flashes first
+            c.anim(f'tl.fromTo("#{gid} .cap-in",{{opacity:0}},{{opacity:1,duration:0.12,ease:"power2.out"}},'
+                   f'{max(g["start"], min(g["words"][0]["s"], g["end"] - 0.1)):.3f});')
         if st['emphBox'] == 'pill' and is_emph:
             c.anim(f'tl.fromTo("#{gid} .pill",{{scale:0.86,opacity:0}},{{scale:1,opacity:1,duration:0.22,'
                    f'ease:"power3.out"}},{g["start"]:.3f});')
@@ -696,6 +844,31 @@ def ins_endcard(c, it):
     c.anim(f'tl.fromTo("#{i} .endc-in",{{y:30,opacity:0}},{{y:0,opacity:1,duration:0.4,ease:"power3.out"}},'
            f'{t0 + 0.2:.3f});')
     c.sfx(it.get('sfx', 'ding'), t0 + 0.2, 0.6)
+def ins_sound(c, it):
+    """A sound on its own. With "end" it is cut there with a short fade (a trimmed copy in the project's
+    assets/sfx), so a helicopter can stop right on a cut."""
+    name, s = it.get('sfx'), it['start']
+    end = it.get('end')
+    if not name or not end or end - s >= sfx_length(name):
+        c.sfx(name, s, it.get('gain', 1.0))
+        return
+    g = c.cfg.get('_sfx_gain', 1.0) * it.get('gain', 1.0)
+    if g <= 0:
+        return
+    d = round(end - s, 2)
+    fade = min(0.25, d / 3)
+    rel = f'assets/sfx/{name}-cut{d:.2f}.mp3'
+    out = os.path.join(c.project, rel)
+    if not os.path.exists(out):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        common.run(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(common.SKILL_DIR, 'assets', 'sfx', name + '.mp3'),
+                    '-af', f'atrim=0:{d},afade=t=out:st={d - fade:.3f}:d={fade:.3f}', '-c:a', 'libmp3lame', '-q:a', '2',
+                    out])
+    i = c.uid('sfx')
+    c.audio.append(f'<audio id="{i}" src="{rel}" data-start="{s:.3f}" data-duration="{d:.3f}" '
+                   f'data-track-index="{100 + len(c.audio)}" data-volume="{SFX_BASE.get(name, .3) * g:.3f}"></audio>')
+
+
 def ins_title(c, it):
     i = c.uid('title')
     text = it['text']
@@ -722,6 +895,23 @@ def ins_title(c, it):
            f'tl.set("#{i} .title-in",{{opacity:0}},{it["end"]:.3f});')
     c.sfx(it.get('sfx', 'whoosh'), it['start'] - 0.05)
     return behind
+
+
+def ins_emoji(c, it):
+    """A big Apple-style emoji as a sticker (the reference editors use them: 💔, 🥲, ✈️): pops in, floats, pops out."""
+    i = c.uid('emoji')
+    dur = it['end'] - it['start']
+    size, rot = it.get('size', 230), it.get('rot', 0)
+    c.add(6, f'<div id="{i}" class="clip emo" data-start="{it["start"]:.3f}" data-duration="{dur:.3f}" '
+             f'data-track-index="6" style="left:{it.get("x", 760)}px;top:{it.get("y", 640)}px;font-size:{size}px">'
+             f'<span class="emo-in">{esc(it["text"])}</span></div>')
+    c.anim(f'tl.fromTo("#{i} .emo-in",{{scale:0.2,rotation:{rot - 18},opacity:0}},{{scale:1,rotation:{rot},'
+           f'opacity:1,duration:0.32,ease:"back.out(2.6)"}},{it["start"]:.3f});')
+    c.anim(f'tl.to("#{i} .emo-in",{{y:-14,rotation:{rot + 4},duration:{max(0.1, dur - 0.5):.3f},ease:"sine.inOut"}},'
+           f'{it["start"] + 0.32:.3f});')
+    c.anim(f'tl.to("#{i} .emo-in",{{scale:0.5,opacity:0,duration:0.14,ease:"power2.in"}},{it["end"] - 0.14:.3f});'
+           f'tl.set("#{i} .emo-in",{{opacity:0}},{it["end"]:.3f});')
+    c.sfx(it.get('sfx', 'pop'), it['start'], 0.7)
 
 
 def sticker_src(c, src):
@@ -760,15 +950,26 @@ def ins_media(c, it, video):
         gsrc, gattr = graded(c, src)
         el = (f'<video id="{i}v" src="{esc(gsrc)}"{gattr} data-start="{it["start"]:.3f}" data-duration="{dur:.3f}" '
               f'data-media-start="{it.get("mediaStart", 0)}" data-track-index="5" muted playsinline></video>')
-        c.add(5, f'<div id="{i}" class="ins {cls}" style="{box}"><div class="frame">{el}</div></div>')
+        # "opacity" + "blend": "screen" lays it over the person (black disappears: a calendar recording floating)
+        look = ''
+        if it.get('opacity') is not None:
+            look += f';opacity:{it["opacity"]}'
+        if it.get('blend'):
+            look += f';mix-blend-mode:{it["blend"]}'
+        c.add(5, f'<div id="{i}" class="ins {cls}" style="{box}{look}"><div class="frame">{el}</div></div>')
         # the wrapper is not timed (the video is), so fade it with the timeline
-        c.anim(f'tl.set("#{i}",{{opacity:0}},0);tl.set("#{i}",{{opacity:1}},{it["start"]:.3f});'
-               f'tl.set("#{i}",{{opacity:0}},{it["end"]:.3f});')
+        # an insert at 0 must not be hidden and shown at the same instant (the hide can win on seek)
+        op = it.get('opacity', 1)
+        hide0 = f'tl.set("#{i}",{{opacity:0}},0);' if it['start'] > 0.01 else ''
+        c.anim(f'{hide0}tl.fromTo("#{i}",{{opacity:{op}}},{{opacity:{op},duration:0.001,immediateRender:false}},'
+               f'{it["start"]:.3f});tl.set("#{i}",{{opacity:0}},{it["end"]:.3f});')
     else:
         c.add(5, f'<div id="{i}" class="clip ins {cls}" data-start="{it["start"]:.3f}" data-duration="{dur:.3f}" '
                  f'data-track-index="5" style="{box}"><div class="frame"><img src="{esc(src)}" alt=""></div></div>')
     rot = it.get('rot', 0 if mode == 'full' else -3)
-    if mode == 'full':
+    if it.get('still'):
+        pass   # straight cut: no push-in, no whoosh (the collage look)
+    elif mode == 'full':
         c.anim(f'tl.fromTo("#{i} .frame",{{scale:1.18,opacity:0.2}},{{scale:1,opacity:1,duration:0.28,'
                f'ease:"power3.out"}},{it["start"]:.3f});')
         c.anim(f'tl.to("#{i} .frame",{{scale:1.06,duration:{max(0.1, dur - 0.28):.3f},ease:"none"}},'
@@ -782,6 +983,41 @@ def ins_media(c, it, video):
         c.anim(f'tl.to("#{i} .frame",{{scale:0.6,opacity:0,duration:0.15,ease:"power2.in"}},'
                f'{it["end"] - 0.15:.3f});tl.set("#{i} .frame",{{opacity:0}},{it["end"]:.3f});')
         c.sfx(it.get('sfx', 'pop'), it['start'])
+
+
+def ins_html(c, it):
+    """Custom motion graphic: an HTML fragment + GSAP lines from files in the project (a collage from
+    scripts/collage.py, or a copy of an assets/fx template).
+    {"type":"html","start":..,"end":..,"file":"fx/x.html","js":"fx/x.js","z":6,"sfx":null,"motion":false,
+     "sounds":[{"name":"pencil","t":0.2,"dur":1.0,"gain":0.6}]}
+    In both files: {ID} = this insert's id, {T0} = start, {T1} = end, {D} = duration (all in reel seconds).
+    The JS gets `tl` (the main timeline); sound times in "sounds" are relative to start. "motion" only matters
+    to gaps.py. Videos never go inside: HyperFrames rejects a <video> in a timed element (use broll + "still")."""
+    i = c.uid('fx')
+    t0, t1 = it['start'], it['end']
+
+    def fill(txt):
+        return (txt.replace('{ID}', i).replace('{T0}', f'{t0:.3f}').replace('{T1}', f'{t1:.3f}')
+                .replace('{D}', f'{t1 - t0:.3f}'))
+    with open(os.path.join(c.project, it['file']), encoding='utf-8') as f:
+        body = fill(f.read())
+    # scraps the fx templates point at (assets/collage/...) come from the skill library if the project lacks them
+    for rel in set(re.findall(r'assets/collage/[\w./-]+\.(?:png|jpe?g|webp)', body)):
+        dst, src = os.path.join(c.project, rel), os.path.join(common.SKILL_DIR, rel)
+        if not os.path.exists(dst) and os.path.exists(src):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+    c.add(it.get('z', 6), f'<div id="{i}" class="clip" data-start="{t0:.3f}" data-duration="{t1 - t0:.3f}" '
+                          f'data-track-index="{40 + c.n}" style="position:absolute;inset:0;isolation:isolate">{body}</div>')
+    # isolation: the collage layers carry their own z-index; without it they climb over the captions (z 8)
+    if it.get('js'):
+        with open(os.path.join(c.project, it['js']), encoding='utf-8') as f:
+            c.anim(fill(f.read()))
+    c.anim(f'tl.set("#{i}",{{opacity:0}},{t1:.3f});')
+    for snd in it.get('sounds', []):
+        c.sfx(snd['name'], t0 + snd['t'], snd.get('gain', 1.0), dur=snd.get('dur'))
+    if it.get('sfx'):
+        c.sfx(it['sfx'], t0)
 
 
 CLIP = ('<svg class="note-clip" viewBox="0 0 40 110" fill="none" stroke="url(#chrome)" stroke-width="5" '
@@ -976,10 +1212,23 @@ CSS = """
 html,body{margin:0;background:#000;overflow:hidden}
 #root{position:relative;width:100%;height:100%;overflow:hidden;background:#000;font-family:'Inter',sans-serif}
 #stage{position:absolute;inset:0;transform-origin:50% 35%}
+#shift{position:absolute;inset:0;transform-origin:50% 0%}
+.fset{position:absolute;inset:0}
+@font-face{font-family:'Apple Color Emoji';src:local('Apple Color Emoji')}
+@font-face{font-family:'Segoe UI Emoji';src:local('Segoe UI Emoji')}
+@font-face{font-family:'Noto Color Emoji';src:local('Noto Color Emoji')}
+.emo{position:absolute;line-height:1;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;
+  filter:drop-shadow(0 18px 26px rgba(20,24,60,.28))}
+.emo-in{display:inline-block}
+.fwin{position:absolute}
+.ftex{position:absolute;inset:0}
+.fbg{position:absolute;inset:-2000px}
+.cap.onbg .w{text-shadow:0 8px 26px rgba(20,24,60,.16)}
 #stage video{position:absolute;left:0;top:0;width:1080px;height:1920px;object-fit:cover}
 .layer{position:absolute;inset:0;pointer-events:none}
 .cap{position:absolute;left:SL;right:SR;display:flex;justify-content:center}
 .cap-in{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 22px;text-align:center}
+.w.e+.w.e{margin-left:0.14em}
 .num{position:absolute;right:0;display:flex;justify-content:center;font-family:'Inter',sans-serif;
   font-weight:800;line-height:1;color:transparent;filter:drop-shadow(0 6px 20px rgba(0,0,0,.25))}
 .anim{position:absolute;display:flex;flex-direction:column;align-items:center;gap:10px}
@@ -1004,7 +1253,7 @@ html,body{margin:0;background:#000;overflow:hidden}
   gap:26px;color:#fff}
 .endc-logo svg{width:150px;height:150px}
 .endc-h{font-family:'Inter',sans-serif;font-weight:800;font-size:40px;letter-spacing:1px}
-.title{position:absolute;left:30px;right:30px;display:flex;justify-content:center;text-align:center}
+.title{position:absolute;left:40px;right:40px;display:flex;justify-content:center;text-align:center}
 .title.cal{font-family:TITLEF;line-height:0.92;text-shadow:0 10px 30px rgba(0,0,0,.25)}
 .title.hand{font-family:'Caveat',cursive;font-weight:700;line-height:0.9}
 .title-in{display:flex;flex-wrap:wrap;justify-content:center;gap:0 0.25em;padding:0.08em 0}
@@ -1091,6 +1340,7 @@ def main():
     caps = common.read_json(os.path.join(project, 'captions.json'), [])
     reel = common.read_json(os.path.join(project, 'reel.json'), {})
     cfg['_sfx_gain'] = float(reel.get('sfx', {}).get('gain', 1.0))
+    cfg['_sfx_map'] = reel.get('sfx', {}).get('map', {})
     cfg['_emph'] = reel.get('captions', {}).get('emphColor')   # icons take the emphasis colour as their accent
     total = segments[-1]['end_frame'] / common.FPS
 
@@ -1104,7 +1354,7 @@ def main():
         if local and os.path.exists(local):
             os.makedirs(os.path.join(project, 'assets', 'local-fonts'), exist_ok=True)
             shutil.copy(local, os.path.join(project, 'assets', 'local-fonts'))
-    for sub in ('fonts', 'sfx', 'vendor'):
+    for sub in ('fonts', 'sfx', 'vendor', 'textures'):
         src = os.path.join(common.SKILL_DIR, 'assets', sub)
         dst = os.path.join(project, 'assets', sub)
         if os.path.isdir(src):
@@ -1119,11 +1369,14 @@ def main():
             common.die(f'grade: no existe "{reel["grade"]}" (hay: {", ".join(GRADES)})')
         c.grade = (reel['grade'], round(float(reel.get('gradeAmount', 1.0)), 2))
     cap_style = caption_style(reel.get('captions', {}), cfg)
-    build_captions(c, caps, cap_style)
+    fr = frame_opts(reel)
+    spans = frame_spans(fr, caps, total)
+    sticker = build_frame(c, fr, spans)
+    build_captions(c, caps, cap_style, fr, spans)
     if cap_style['emphStickers']:
         emph_stickers(c, caps, cap_style)
 
-    needs_cutout = False
+    needs_cutout = sticker
     for it in sorted(reel.get('inserts', []), key=lambda x: x['start']):
         t = it['type']
         if t == 'title':
@@ -1144,6 +1397,8 @@ def main():
             ins_webm(c, it)
         elif t == 'number':
             ins_number(c, it)
+        elif t == 'emoji':
+            ins_emoji(c, it)
         elif t == 'anim':
             ins_anim(c, it)
         elif t == 'scene':
@@ -1156,11 +1411,15 @@ def main():
             ins_handle(c, it)
         elif t == 'endcard':
             ins_endcard(c, it)
+        elif t == 'html':
+            ins_html(c, it)
+        elif t == 'sound':   # a sound on its own (helicopter, typing...): name in "sfx", loudness in "gain"
+            ins_sound(c, it)
         else:
             common.die(f'tipo de insert desconocido: {t}')
     cut_path = os.path.join(project, 'assets', 'cutout.webm')
     if needs_cutout and not os.path.exists(cut_path):
-        common.die('hay títulos "behind" o luces de fondo pero falta assets/cutout.webm: correr cutout.py primero')
+        common.die('hay títulos "behind" o fondo con recorte pero falta assets/cutout.webm: correr cutout.py primero')
 
     # camera moves: explicit zooms + a quick punch on every emphasis caption
     zooms = list(reel.get('zooms', []))
@@ -1180,6 +1439,10 @@ def main():
         c.anim(f'tl.fromTo("#flash",{{opacity:0.85}},{{opacity:0,duration:0.22,ease:"power2.out",'
                f'immediateRender:false}},{f:.3f});')
         c.sfx('whoosh', f - 0.05, 0.8)
+
+    # loose sound effects at any time: {"name": "pencil", "t": 12.3, "dur": 1.6, "gain": 1}
+    for snd in reel.get('sounds', []):
+        c.sfx(snd['name'], snd['t'], snd.get('gain', 1.0), dur=snd.get('dur'))
 
     music = reel.get('music')
     if music:
@@ -1225,7 +1488,7 @@ def main():
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-width="{W}" data-height="{H}" data-duration="{total:.3f}">
-<div id="stage">{''.join(stage)}</div>
+<div id="stage"><div id="shift">{''.join(stage)}</div></div>
 {layers}
 <div id="flash"></div>
 {guide}
